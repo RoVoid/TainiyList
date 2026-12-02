@@ -157,7 +157,7 @@ const API = (() => {
   return /^[a-z0-9]+(-[a-z0-9]+)+$/.test(key) && key.length <= 63 ? `https://${key}.trycloudflare.com` : "";
 })();
 
-const OFFLINE = "Бот сейчас выключен\nКнопка заработает, когда бот запустится";
+const OFFLINE = "Бот сейчас выключен\nРегистрация и игра откроются, когда он запустится";
 
 async function api(path, data) {
   let res;
@@ -172,7 +172,8 @@ async function api(path, data) {
   }
   let json = null;
   try { json = await res.json(); } catch (_) { /* не JSON */ }
-  if (!json) throw new Error(API ? OFFLINE : "Открой приложение кнопкой бота в Telegram");
+  // Не JSON: страница лежит на GitHub Pages, а бот не отвечает (или адрес бота неизвестен)
+  if (!json) throw new Error(OFFLINE);
   if (!res.ok) throw new Error(json.error || `Ошибка ${res.status}`);
   return json;
 }
@@ -207,7 +208,7 @@ async function loadOffline(reason) {
     if (!rules || !Array.isArray(rules.sections)) return false;
     state = { offline: reason, me: { admin: false }, game: null, rules };
     stateJson = "";
-    if (tab !== "rules") tab = "offline";
+    if (!tab || tab === "panel" || tab === "player") tab = "rules";   // без бота полезны только правила
     render();
     return true;
   } catch (_) {
