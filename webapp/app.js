@@ -183,12 +183,35 @@ async function load() {
   try {
     state = await api("/api/state");
     stateJson = JSON.stringify(state);
-    if (!tab || (tab === "panel" && !state.me.admin)) tab = state.me.admin && !fromLobby ? "panel" : "player";
+    if (!tab || tab === "offline" || (tab === "panel" && !state.me.admin)) tab = state.me.admin && !fromLobby ? "panel" : "player";
     render();
   } catch (e) {
+    if (state && !state.offline) { toast(e.message, true); return; }   // данные уже на экране
+    if (await loadOffline(e.message)) return;
     view.classList.add("single");
     view.replaceChildren(h("div", { class: "card" }, h("p", { style: "white-space: pre-line" }, e.message),
       !initData && h("p", { class: "muted small" }, "Страница работает только внутри Telegram.")));
+  }
+}
+
+/**
+ * Бот выключен: правила берём из копии rules.json рядом со страницей (её пишет бот при запуске),
+ * остальные вкладки недоступны. Опрос сервера продолжается, и, как только бот запустится,
+ * страница сама переключится на обычный режим.
+ */
+async function loadOffline(reason) {
+  try {
+    const res = await fetch(`rules.json?v=${window.ASSET_V || ""}`);
+    if (!res.ok) return false;
+    const rules = await res.json();
+    if (!rules || !Array.isArray(rules.sections)) return false;
+    state = { offline: reason, me: { admin: false }, game: null, rules };
+    stateJson = "";
+    if (tab !== "rules") tab = "offline";
+    render();
+    return true;
+  } catch (_) {
+    return false;
   }
 }
 
@@ -219,13 +242,15 @@ function render() {
   const g = state.game;
   const pill = document.getElementById("stage");
   pill.className = "pill";
-  if (!g) pill.textContent = "нет игры";
+  if (state.offline) pill.textContent = "бот выключен";
+  else if (!g) pill.textContent = "нет игры";
   else if (g.stage === "registration" && g.open) { pill.textContent = "регистрация"; pill.classList.add("open"); }
   else if (g.stage === "registration") pill.textContent = "регистрация закрыта";
   else { pill.textContent = `игра №${g.number}`; pill.classList.add("play"); }
 
   // Вкладки: «Панель» есть только у админа; «Игра» — регистрация, админ тоже может играть
-  const tabs = state.me.admin
+  const tabs = state.offline ? [["offline", "Игра"], ["rules", "Правила"]]
+    : state.me.admin
     ? [["panel", "Панель"], ["player", "Игра"], ["rules", "Правила"]]
     : [["player", state.game && state.game.stage === "distribution" ? "Игра" : "Регистрация"], ["rules", "Правила"]];
   const nav = document.getElementById("tabs");
@@ -236,7 +261,7 @@ function render() {
   }, label)));
   document.getElementById("mode").textContent = state.me.admin ? "админ" : "";
 
-  const views = { panel: panelView, player: playerView, rules: rulesView };
+  const views = { panel: panelView, player: playerView, rules: rulesView, offline: offlineView };
   const cols = views[tab]().filter((c) => c.flat(Infinity).some(Boolean));
   // Две колонки: на широком экране стоят рядом, на телефоне — одна под другой
   view.classList.toggle("single", cols.length < 2 && tab !== "rules");
@@ -629,6 +654,13 @@ function slidesOf(section) {
 }
 
 
+function offlineView() {
+  return [[h("div", { class: "card" },
+    h("p", { style: "white-space: pre-line" }, state.offline),
+    h("p", { class: "muted small" }, "Пока можно почитать правила"),
+    h("button", { class: "btn", onclick: () => { tab = "rules"; render(); } }, "Правила"))]];
+}
+
 function rulesView() {
   return [[h("div", { class: "rule-grid" }, state.rules.sections.map((sec, i) => {
     const m = sec.title.match(/^(\d+)\.\s*(.*)$/);
@@ -811,8 +843,10 @@ setInterval(async () => {
     const fresh = await api("/api/state");
     const json = JSON.stringify(fresh);
     if (json === stateJson) return;
+    const wasOffline = Boolean(state.offline);
     state = fresh;
     stateJson = json;
+    if (wasOffline && tab !== "rules") tab = state.me.admin && !fromLobby ? "panel" : "player";
     if (tab === "panel" && !state.me.admin) tab = "player";
     render();
   } catch (_) { /* сеть пропала — попробуем в следующий раз */ }
