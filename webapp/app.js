@@ -149,15 +149,30 @@ function confirmDialog(text) {
  * https://<поддомен>.trycloudflare.com. Поддомен приходит в ссылке: из лобби — start_param
  * (t.me/бот?startapp=<поддомен>), из кнопки меню — ?api=<поддомен>. Принимаем только поддомен
  * trycloudflare.com, чтобы ссылка не могла увести данные Telegram на чужой сайт.
- * Без поддомена — тот же адрес, с которого открыта страница (её отдаёт сам бот).
+ * Без поддомена в ссылке (например, «Открыть» в профиле бота) — последний поддомен, который
+ * страница видела на этом устройстве, иначе тот же адрес, с которого открыта страница.
  */
-const API = (() => {
-  const key = (tg && tg.initDataUnsafe && tg.initDataUnsafe.start_param)
+const KEY_RE = /^[a-z0-9]+(-[a-z0-9]+)+$/;
+const validKey = (k) => typeof k === "string" && KEY_RE.test(k) && k.length <= 63;
+const API_KEY = (() => {
+  const linked = (tg && tg.initDataUnsafe && tg.initDataUnsafe.start_param)
     || new URLSearchParams(location.search).get("api") || "";
-  return /^[a-z0-9]+(-[a-z0-9]+)+$/.test(key) && key.length <= 63 ? `https://${key}.trycloudflare.com` : "";
+  if (validKey(linked)) {
+    try { localStorage.setItem("botKey", linked); } catch (_) { /* хранилище недоступно */ }
+    return linked;
+  }
+  try {
+    const saved = localStorage.getItem("botKey");
+    if (validKey(saved) && !location.hostname.endsWith(".trycloudflare.com")) return saved;
+  } catch (_) { /* хранилище недоступно */ }
+  return "";
 })();
+const API = API_KEY ? `https://${API_KEY}.trycloudflare.com` : "";
 
 const OFFLINE = "Бот сейчас выключен\nРегистрация и игра откроются, когда он запустится";
+// Страница не с сервера бота и адреса бота нет: открыли не той кнопкой
+const NO_ADDRESS = "Не знаю, где сейчас бот\nЕсли он запущен, открой приложение кнопкой «Игра» или «Панель» в личке с ботом";
+let offlineDetail = "";   // что именно не получилось, мелким шрифтом
 
 async function api(path, data) {
   let res;
@@ -167,13 +182,17 @@ async function api(path, data) {
       headers: { "X-Init-Data": initData, "Content-Type": "application/json" },
       body: data ? JSON.stringify(data) : undefined,
     });
-  } catch (_) {
-    throw new Error(OFFLINE);   // туннель не отвечает: бот выключен
+  } catch (e) {
+    offlineDetail = `${API_KEY || location.host}: нет связи`;
+    throw new Error(API ? OFFLINE : NO_ADDRESS);   // туннель не отвечает: бот выключен
   }
   let json = null;
   try { json = await res.json(); } catch (_) { /* не JSON */ }
   // Не JSON: страница лежит на GitHub Pages, а бот не отвечает (или адрес бота неизвестен)
-  if (!json) throw new Error(OFFLINE);
+  if (!json) {
+    offlineDetail = `${API_KEY || location.host}: ответ ${res.status}`;
+    throw new Error(API ? OFFLINE : NO_ADDRESS);
+  }
   if (!res.ok) throw new Error(json.error || `Ошибка ${res.status}`);
   return json;
 }
@@ -208,7 +227,8 @@ async function loadOffline(reason) {
     if (!rules || !Array.isArray(rules.sections)) return false;
     state = { offline: reason, me: { admin: false }, game: null, rules };
     stateJson = "";
-    if (!tab || tab === "panel" || tab === "player") tab = "rules";   // без бота полезны только правила
+    // Без бота полезны только правила; но если адрес бота неизвестен, сначала объясняем, как открыть
+    if (!tab || tab === "panel" || tab === "player") tab = API ? "rules" : "offline";
     render();
     return true;
   } catch (_) {
@@ -243,7 +263,7 @@ function render() {
   const g = state.game;
   const pill = document.getElementById("stage");
   pill.className = "pill";
-  if (state.offline) pill.textContent = "бот выключен";
+  if (state.offline) pill.textContent = API ? "бот выключен" : "нет связи с ботом";
   else if (!g) pill.textContent = "нет игры";
   else if (g.stage === "registration" && g.open) { pill.textContent = "регистрация"; pill.classList.add("open"); }
   else if (g.stage === "registration") pill.textContent = "регистрация закрыта";
@@ -659,7 +679,8 @@ function offlineView() {
   return [[h("div", { class: "card" },
     h("p", { style: "white-space: pre-line" }, state.offline),
     h("p", { class: "muted small" }, "Пока можно почитать правила"),
-    h("button", { class: "btn", onclick: () => { tab = "rules"; render(); } }, "Правила"))]];
+    h("button", { class: "btn", onclick: () => { tab = "rules"; render(); } }, "Правила"),
+    offlineDetail && h("p", { class: "muted small" }, offlineDetail))]];
 }
 
 function rulesView() {
