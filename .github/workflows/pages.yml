@@ -10,6 +10,7 @@ permissions:
   contents: read
   pages: write
   id-token: write
+  actions: write    # чтобы удалить архив сайта после выкладки
 
 concurrency:
   group: pages
@@ -28,3 +29,11 @@ jobs:
           path: webapp
       - id: deployment
         uses: actions/deploy-pages@v4
+      # Архив сайта нужен только для выкладки: после неё (и при ошибке) удаляем его, чтобы не хранился
+      - name: Delete artifact
+        if: always()
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh api "repos/${{ github.repository }}/actions/runs/${{ github.run_id }}/artifacts" --jq '.artifacts[].id' |
+            xargs -r -I{} gh api -X DELETE "repos/${{ github.repository }}/actions/artifacts/{}"
