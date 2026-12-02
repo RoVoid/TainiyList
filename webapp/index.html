@@ -1,0 +1,41 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="color-scheme" content="dark">
+  <title>Тайный лист</title>
+  <script src="https://telegram.org/js/telegram-web-app.js"></script>
+  <script>
+    // Пути относительные: страница работает и с сервера бота, и с GitHub Pages (/TainiyList/).
+    // v= из адреса страницы сбрасывает кэш css/js в Telegram после перезапуска бота
+    window.ASSET_V = encodeURIComponent(new URLSearchParams(location.search).get("v") || String(Date.now()));
+    document.write('<link rel="stylesheet" href="style.css?v=' + ASSET_V + '">');
+  </script>
+</head>
+<body>
+  <header class="top">
+    <div class="brand">
+      <span class="logo">◆</span>
+      <span>Тайный лист</span>
+      <span id="mode" class="mode"></span>
+    </div>
+    <div class="top-right">
+      <span id="stage" class="pill"></span>
+      <button id="fullscreen" class="icon-btn" title="Во весь экран" hidden>⤢</button>
+    </div>
+  </header>
+
+  <nav id="tabs" class="tabs" hidden></nav>
+
+  <main id="view" class="view single">
+    <div class="empty">Загрузка…</div>
+  </main>
+
+  <div id="toast" class="toast" role="status" aria-live="polite"></div>
+
+  <script>
+    document.write('<script src="scenes.js?v=' + ASSET_V + '"><\/script><script src="app.js?v=' + ASSET_V + '"><\/script>');
+  </script>
+</body>
+</html>
